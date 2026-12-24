@@ -7,7 +7,7 @@ A region scores out of 100:
   40  its base map exists, less 1 a day once it is more than 30 days old (at most 20 off)
   30  it has an Overture buildings file
   30  it has a road network for directions
-The weakest regions are listed first, so the founders can see each morning what is missing.
+The weakest regions are listed first, so we can see each morning what is missing.
 The daily job already rebuilds missing files first and the oldest next; this report shows
 whether that is working.
 """
@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-REPO = os.environ.get("HF_DATASET_REPO") or "StarPurpose/openalbedo-world-map"
+REPO = os.environ.get("HF_DATASET_REPO") or "openalbedo/openalbedo-world-map"
 MAP, BUILDINGS, ROADS = "openalbedo-", "openalbedo-buildings-", "openalbedo-roads-"
 LEGACY = {"eastern-zone": "asia-india-eastern-zone"}  # the first map file kept its short name
 

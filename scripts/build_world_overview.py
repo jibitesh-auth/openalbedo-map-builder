@@ -14,7 +14,7 @@ square, and no other map service is needed.
 
 The region squares of zooms 0-8 are stored together at the start of each region file
 (Planetiler writes squares in tile-id order), so each region costs three or four range reads.
-Squares are joined layer by layer (openalbedo.engine.tile_join). Two kinds of features are
+Squares are joined layer by layer (openalbedo.maps.tile_join). Two kinds of features are
 left out of the region squares because the base already has them for the whole world: the
 ocean, and borders at zooms 0-4 (Natural Earth).
 """
@@ -37,10 +37,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _module(name: str):
-    """One module of openalbedo/engine, loaded by its path: the package itself imports the
+    """One module of openalbedo/maps, loaded by its path: the package itself imports the
     rooftop models (numpy, torch), which the build machine does not need or install."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location(f"_oa_{name}", ROOT / "openalbedo" / "engine" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"_oa_{name}", ROOT / "openalbedo" / "maps" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)

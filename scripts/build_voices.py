@@ -27,7 +27,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, hf_hub_download
 
-REPO = os.environ.get("VOICE_REPO", "StarPurpose/openalbedo-voices")
+REPO = os.environ.get("VOICE_REPO", "openalbedo/openalbedo-voices")
 TOKEN = os.environ.get("HF_TOKEN") or None
 INDIC = {"as", "bn", "gu", "hi", "kn", "ml", "mr", "or", "pa", "ta", "te"}
 CHATTERBOX = {"ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no",

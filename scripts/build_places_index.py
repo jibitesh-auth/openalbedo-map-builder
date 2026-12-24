@@ -6,7 +6,6 @@ Writes data/places/places_<name>.db. Free: reads Overture's public files, no key
 is read in tiles, and a tile that fails on a dropped connection is tried again.
 """
 import argparse
-import sys
 import time
 from pathlib import Path
 

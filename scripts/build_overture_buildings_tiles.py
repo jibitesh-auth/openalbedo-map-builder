@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from discover_geofabrik_regions import region_to_slug  # noqa: E402
 
 MAP_INDEX = ROOT / "data" / "map_regions.json"
-MAP_SHAPES = ROOT / "data" / "map_region_shapes.json"
+MAP_SHAPES = ROOT / "openalbedo" / "maps" / "map_region_shapes.json"
 OUT_DIR = ROOT / "data" / "sovereign_tiles"
 PREFIX = "openalbedo-buildings-"
 LAYER = "buildings"
@@ -120,7 +120,7 @@ def header_bounds(raw: bytes) -> Optional[BBox]:
 def published_bounds(file_name: str) -> Optional[BBox]:
     import requests
 
-    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "StarPurpose/openalbedo-world-map"
+    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "openalbedo/openalbedo-world-map"
     url = f"https://huggingface.co/datasets/{repo}/resolve/main/{file_name}"
     try:
         r = requests.get(url, headers={"Range": "bytes=0-126"}, timeout=30)

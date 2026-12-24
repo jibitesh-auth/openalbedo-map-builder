@@ -13,9 +13,9 @@ on:
         type: string
 
 env:
-  # The founders take turns: odd runs publish as Jibitesh, even runs as Ankita.
+  # The makers take turns: odd runs publish as Jibitesh, even runs as Ankita.
   HF_TOKEN: ${{ (endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9')) && (secrets.HF_TOKEN_JIBITESH || secrets.HF_TOKEN_ANKITA) || secrets.HF_TOKEN_ANKITA || secrets.HF_TOKEN_JIBITESH || secrets.HF_TOKEN }}
-  HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || 'StarPurpose/openalbedo-world-map' }}
+  HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || 'openalbedo/openalbedo-world-map' }}
   PYTHONUNBUFFERED: "1"
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
             data/sovereign_tiles/planetiler.jar
           key: planetiler-sources-v1
       - name: Build ${{ matrix.region }}
-        run: python infrastructure/sovereign_tiles/build_sovereign_map.py --region "${{ matrix.region }}" --execute
+        run: python scripts/build_sovereign_map.py --region "${{ matrix.region }}" --execute
       - name: Publish, replacing the old file
         env:
           REGION: ${{ matrix.region }}

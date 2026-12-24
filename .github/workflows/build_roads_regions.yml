@@ -21,7 +21,7 @@ on:
         type: string
 
 env:
-  # The founders take turns: odd runs publish as Jibitesh, even runs as Ankita.
+  # The makers take turns: odd runs publish as Jibitesh, even runs as Ankita.
   HF_TOKEN: ${{ (endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9')) && (secrets.HF_TOKEN_JIBITESH || secrets.HF_TOKEN_ANKITA) || secrets.HF_TOKEN_ANKITA || secrets.HF_TOKEN_JIBITESH || secrets.HF_TOKEN }}
   HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO }}
   PYTHONUNBUFFERED: "1"
@@ -49,7 +49,7 @@ jobs:
           python-version: "3.11"
       - run: pip install "osmium>=4,<5" "numpy>=1.26" "requests>=2.31,<3.0" "huggingface_hub>=0.23,<1.0"
       - name: Download ${{ matrix.region }}
-        run: python infrastructure/sovereign_tiles/build_sovereign_map.py --region "${{ matrix.region }}" --execute --download-only
+        run: python scripts/build_sovereign_map.py --region "${{ matrix.region }}" --execute --download-only
       - name: Build the road network
         env:
           REGION: ${{ matrix.region }}

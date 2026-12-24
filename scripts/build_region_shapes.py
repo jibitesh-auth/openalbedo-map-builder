@@ -4,7 +4,7 @@ Bounding boxes overlap badly (Manhattan sits inside New Jersey's box, Dubai insi
 map would pick the wrong region. Geofabrik publishes the extract polygon of every region it serves;
 our region files are built from those extracts, so their polygons are exactly what each file covers.
 
-    python scripts/build_region_shapes.py          # writes data/map_region_shapes.json (~1 MB)
+    python scripts/build_region_shapes.py          # writes openalbedo/maps/map_region_shapes.json (~1 MB)
 """
 import argparse
 import json
@@ -29,7 +29,7 @@ def region_id(pbf_url: str) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", default=str(ROOT / "data" / "map_regions.json"))
-    ap.add_argument("--out", default=str(ROOT / "data" / "map_region_shapes.json"))
+    ap.add_argument("--out", default=str(ROOT / "openalbedo" / "maps" / "map_region_shapes.json"))
     ap.add_argument("--tolerance", type=float, default=0.01, help="simplification in degrees (~1 km)")
     a = ap.parse_args()
 

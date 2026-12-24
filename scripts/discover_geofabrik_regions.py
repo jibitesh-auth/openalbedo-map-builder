@@ -53,7 +53,7 @@ GEOFABRIK_SHAPES_URL = "https://download.geofabrik.de/index-v1.json"
 PLACES_URL = "https://download.geonames.org/export/dump/cities1000.zip"  # CC BY 4.0
 REST = "rest"
 MAX_PARENT_MB = 7000  # a rest region downloads its whole parent; asia (16 GB) is too much
-USER_AGENT = "OpenAlbedoMaps/1.0 (+https://github.com/StarPurpose/OpenAlbedo)"
+USER_AGENT = "OpenAlbedoMaps/1.0 (+https://huggingface.co/openalbedo)"
 MAX_PBF_MB = 2200  # what a free runner builds within its disk and time limits
 MAP_PREFIX = "openalbedo-"
 BUILDINGS_PREFIX = "openalbedo-buildings-"
@@ -310,7 +310,7 @@ def _size_mb(sess: requests.Session, url: str) -> float:
 def plan(mode: str, batch_size: int, chunk: int, chunks: int, max_age_days: float) -> List[str]:
     sess = _session()
     regions = load_regions(sess)
-    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "StarPurpose/openalbedo-world-map"
+    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "openalbedo/openalbedo-world-map"
     try:
         dates = published_dates(repo, os.environ.get("HF_TOKEN", "").strip())
     except Exception as exc:  # listing failed: treat everything as published long ago
@@ -335,7 +335,7 @@ def plan_buildings(mode: str, batch_size: int, chunk: int, chunks: int, max_age_
                    kind: str = "buildings") -> List[str]:
     """Regions whose buildings (or roads) file is missing or oldest, among regions with a published base map."""
     regions = load_regions(_session())
-    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "StarPurpose/openalbedo-world-map"
+    repo = os.environ.get("HF_DATASET_REPO", "").strip() or "openalbedo/openalbedo-world-map"
     token = os.environ.get("HF_TOKEN", "").strip()
     try:
         maps = published_dates(repo, token, "map")

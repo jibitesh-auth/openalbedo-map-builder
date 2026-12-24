@@ -1,29 +1,27 @@
 """
-Zero-Cost Sovereign OpenAlbedo PMTiles Builder (Geofabrik OSM + Planetiler).
+Builds one OpenAlbedo Maps region file (PMTiles) from a Geofabrik extract with Planetiler.
 
 Compiles any free Geofabrik state/country OpenStreetMap PBF (roads, lanes, colonies,
 town labels, amenities) into a single standalone `.pmtiles` file owned 100% locally.
 Falls back to an independent OpenStreetMap.fr extract when Geofabrik is unreachable.
 
 Example (Eastern India ~140 MB PBF -> sovereign vector basemap):
-    python infrastructure/sovereign_tiles/build_sovereign_map.py --region asia/india/eastern-zone --execute
+    python scripts/build_sovereign_map.py --region asia/india/eastern-zone --execute
 """
 
 import argparse
 import json
 import os
-import random
 import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import List, Tuple, Dict, Any, Optional
+from typing import List, Dict, Any, Optional
 from urllib.parse import urljoin
 import requests
 from requests.adapters import HTTPAdapter
 import socket
-import urllib3
 from urllib3.util.retry import Retry
 
 # Force process-wide IPv4 socket resolution on cloud runners where Geofabrik drops runner IPv6
@@ -42,8 +40,8 @@ OPENSTREETMAP_FR_BASE = "https://download.openstreetmap.fr/extracts"
 BBBIKE_BASE = "https://download.bbbike.org/osm/bbbike"
 # Land Geofabrik serves only inside a parent extract ("<parent>/rest"): the parent is
 # downloaded and cut to this outline with osmium. See scripts/discover_geofabrik_regions.py.
-REST_LIST = Path(__file__).resolve().parents[2] / "data" / "geofabrik_rest_regions.json"
-BROWSER_USER_AGENT = "OpenAlbedoMaps/1.0 (+https://github.com/StarPurpose/OpenAlbedo)"  # say who we are
+REST_LIST = Path(__file__).resolve().parents[1] / "data" / "geofabrik_rest_regions.json"
+BROWSER_USER_AGENT = "OpenAlbedoMaps/1.0 (+https://huggingface.co/openalbedo)"  # say who we are
 
 _INDEX_CACHE = None
 

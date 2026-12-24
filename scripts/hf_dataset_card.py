@@ -13,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = os.environ.get("HF_DATASET_REPO", "StarPurpose/openalbedo-world-map")
+REPO = os.environ.get("HF_DATASET_REPO", "openalbedo/openalbedo-world-map")
 
 CONTINENTS = {
     "africa": "Africa", "antarctica": "Antarctica", "asia": "Asia", "australia-oceania": "Australia and Oceania",
@@ -69,7 +69,7 @@ size_categories:
 
 # OpenAlbedo Maps
 
-A free vector map of the whole world, built by OpenAlbedo, a product of StarPurpose ([map builder](https://github.com/StarPurpose/openalbedo-map-builder)).
+A free vector map of the whole world, built by [OpenAlbedo](https://github.com/jibitesh-auth/openalbedo-map-builder).
 {len(regions)} regions, {total_gb:.1f} GB, rebuilt automatically from the latest map data.
 
 Free for everyone, including commercial use. No account and no API key.
@@ -157,7 +157,7 @@ squares are from [Overture Maps](https://overturemaps.org/) under CDLA Permissiv
 ## Maintainers
 
 Jibitesh Kumar Mishra and Ankita Singh. Report problems on
-[GitHub](https://github.com/StarPurpose/openalbedo-map-builder/issues).
+[GitHub](https://github.com/jibitesh-auth/openalbedo-map-builder/issues).
 """
 
 
@@ -186,7 +186,7 @@ def main() -> None:
         repo_id=REPO, repo_type="dataset", commit_message="Update dataset card and region index",
         operations=[CommitOperationAdd("README.md", str(out / "README.md")),
                     CommitOperationAdd("regions.json", str(out / "regions.json")),
-                    CommitOperationAdd("region_shapes.json", str(ROOT / "data" / "map_region_shapes.json"))],
+                    CommitOperationAdd("region_shapes.json", str(ROOT / "openalbedo" / "maps" / "map_region_shapes.json"))],
     )
     print(f"pushed to https://huggingface.co/datasets/{REPO}")
 

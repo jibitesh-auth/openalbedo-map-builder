@@ -1,5 +1,5 @@
 """
-Uploads compiled OpenAlbedo Sovereign World Map artifacts (.pmtiles, .db.gz)
+Uploads built OpenAlbedo Maps files (.pmtiles, .db.gz)
 directly to a Hugging Face Dataset repository ($0 free hosting) with artifact
 validation and exponential-backoff retries for concurrent CI matrix uploads.
 
