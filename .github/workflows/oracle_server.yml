@@ -1,0 +1,173 @@
+# Gets one free web server (web-1) from Oracle Cloud.
+#
+# Run it by hand from the Actions tab:
+#   check    signs in and reads the network and the servers. Changes nothing.
+#   create   asks for the smallest server first, then grows it step by step to the full free size.
+#            It asks for up to 100 minutes. The server restarts each time it grows.
+# Oracle often has no free Arm machine. To have this keep asking, hour after hour, by itself, set the repository
+# variable ORACLE_SERVER to "on" (Settings -> Secrets and variables -> Actions -> Variables). Delete the
+# variable once the server is large enough: it could restart to grow otherwise.
+#
+# This repository is public, and so are its logs: nothing here may print the server's address or an Oracle
+# id. Pull requests never start this workflow, so they never reach the secrets.
+#
+# Free limit for Arm machines: 2 OCPU and 12 GB in all (docs.oracle.com, Always Free Resources, read
+# 27 December 2026). Never raise FULL or GROW above that: on a paid account the rest is charged.
+#
+# Repository secrets:
+#   OCI_USER, OCI_TENANCY, OCI_FINGERPRINT, OCI_REGION   from Oracle's "Configuration file preview"
+#   OCI_KEY                                              the API private key (.pem), the whole file
+#   SERVER_SSH_PUBLIC_KEY                                the public key used to log in to the server
+# Network: the VCN "web-vcn", made with Oracle's VCN Wizard; its public subnet is used.
+name: Oracle server
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        options: [check, create]
+        default: check
+  schedule:
+    - cron: "17 * * * *"
+
+permissions: {}
+
+concurrency:
+  group: oracle-server
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: github.event_name == 'workflow_dispatch' || vars.ORACLE_SERVER == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      NAME: web-1
+      SHAPE: VM.Standard.A1.Flex
+      FIRST: "1:2"               # OCPU:GB, small, so that Oracle is likelier to have room
+      GROW: "2:12 1:12 1:8 1:6"
+      FULL: "2:12"
+      BOOT_GB: "100"             # 200 GB are free in all
+      MODE: ${{ inputs.mode || 'create' }}
+      SUPPRESS_LABEL_WARNING: "True"
+    steps:
+      - name: Are all the secrets there
+        env:
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+          SERVER_SSH_PUBLIC_KEY: ${{ secrets.SERVER_SSH_PUBLIC_KEY }}
+        run: |
+          missing=0
+          for name in OCI_USER OCI_TENANCY OCI_FINGERPRINT OCI_REGION OCI_KEY SERVER_SSH_PUBLIC_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::The secret $name is not set."; missing=1; fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          mkdir -p ~/.oci && chmod 700 ~/.oci
+          printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/key.pem\n' \
+            "$OCI_USER" "$OCI_FINGERPRINT" "$OCI_TENANCY" "$OCI_REGION" > ~/.oci/config
+          chmod 600 ~/.oci/key.pem ~/.oci/config
+          printf '%s\n' "$SERVER_SSH_PUBLIC_KEY" > ~/server.pub
+          ssh-keygen -lf ~/server.pub > /dev/null || { echo "::error::SERVER_SSH_PUBLIC_KEY is not a public SSH key."; exit 1; }
+
+      - name: Oracle command line
+        run: pip install --quiet oci-cli
+
+      - name: Look, ask for the server, and grow it
+        env:
+          C: ${{ secrets.OCI_TENANCY }}
+        run: |
+          set -euo pipefail
+          exec > >(sed -uE 's/ocid1\.[A-Za-z0-9._-]+/ocid1.hidden/g') 2>&1
+
+          # Sets HOW_MANY Arm machines there are (any name counts towards the free limit) and, for the first,
+          # ID NAMED STATE CPU GB. If Oracle does not answer, the run stops here and asks for nothing.
+          look() {
+            oci compute instance list -c "$C" --all > all.json
+            python3 -c '
+          import json, sys
+          text = open("all.json").read().strip()          # with no servers the answer is empty
+          arm = [i for i in (json.loads(text)["data"] if text else [])
+                 if i["shape"] == sys.argv[1] and i["lifecycle-state"] not in ("TERMINATED", "TERMINATING")]
+          i = arm[0] if arm else None
+          print(len(arm), *([i["id"], i["display-name"].replace(" ", "_"), i["lifecycle-state"],
+                int(i["shape-config"]["ocpus"]), int(i["shape-config"]["memory-in-gbs"])] if i else ["-", "-", "-", 0, 0]))' "$SHAPE" > look.txt
+            read -r HOW_MANY ID NAMED STATE CPU GB < look.txt
+          }
+
+          # What Oracle said: "full" (no room), "slow" (too many requests), or the run ends.
+          answer() {
+            MSG=$(grep -o '"message": "[^"]*"' err.txt | head -1 || true)
+            echo "$(date -u +%H:%M) $1: ${MSG:-no reason given}"
+            case "$MSG" in
+              *"apacity"*) SAID=full ;;
+              *"oo many requests"*|*TooManyRequests*) SAID=slow ;;
+              *) echo "::error::Unexpected answer from Oracle: ${MSG:-none}"; exit 1 ;;
+            esac
+          }
+
+          look
+          if [ "$HOW_MANY" -gt 0 ]; then echo "Signed in. Server $NAMED: $STATE, $CPU OCPU, $GB GB."; else echo "Signed in. No Arm server yet."; fi
+          VCN=$(oci network vcn list -c "$C" --display-name web-vcn --query 'data[0].id' --raw-output)
+          [ -n "$VCN" ] && [ "$VCN" != null ] || { echo "::error::No network named web-vcn. Make it with Oracle's VCN Wizard."; exit 1; }
+          SUBNET=$(oci network subnet list -c "$C" --vcn-id "$VCN" \
+                   --query 'data[?"prohibit-public-ip-on-vnic"==`false`].id | [0]' --raw-output)
+          [ -n "$SUBNET" ] && [ "$SUBNET" != null ] || { echo "::error::web-vcn has no public subnet."; exit 1; }
+          IMAGE=$(oci compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" \
+                  --shape "$SHAPE" --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
+          [ -n "$IMAGE" ] && [ "$IMAGE" != null ] || { echo "::error::No Ubuntu 24.04 image for $SHAPE."; exit 1; }
+          echo "The network and the Ubuntu image are ready."
+          if [ "$MODE" = check ]; then echo "Check only: nothing was asked for."; exit 0; fi
+
+          oci iam availability-domain list -c "$C" --query 'data[].name' > ads.json
+          python3 -c 'import json; print(*json.load(open("ads.json")), sep="\n")' > ads.txt
+          END=$((SECONDS + 100 * 60)); ROUND=0
+          while [ "$SECONDS" -lt "$END" ]; do
+            ROUND=$((ROUND + 1)); SAID=full
+            [ "$ROUND" = 1 ] || look
+            if [ "$HOW_MANY" -gt 1 ]; then echo "::error::There is more than one Arm server. Growing one could pass the free limit."; exit 1; fi
+
+            if [ "$HOW_MANY" = 0 ]; then
+              while read -r AD <&3; do
+                if oci compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
+                     --shape "$SHAPE" --shape-config "{\"ocpus\": ${FIRST%:*}, \"memoryInGBs\": ${FIRST#*:}}" \
+                     --image-id "$IMAGE" --subnet-id "$SUBNET" --assign-public-ip true \
+                     --boot-volume-size-in-gbs "$BOOT_GB" --ssh-authorized-keys-file ~/server.pub --no-retry > out.json 2> err.txt; then
+                  echo "::notice::We have a server: ${FIRST%:*} OCPU, ${FIRST#*:} GB. Now it grows."
+                  break
+                fi
+                answer "a new server of ${FIRST#*:} GB"
+                [ "$SAID" = full ] || break
+              done 3< ads.txt
+            elif [ "$NAMED" != "$NAME" ]; then
+              echo "The Arm server there is not $NAME, so it is left alone."; exit 0
+            elif [ "$CPU" -ge "${FULL%:*}" ] && [ "$GB" -ge "${FULL#*:}" ]; then
+              echo "::notice::The server has its full free size: $CPU OCPU, $GB GB. Delete the variable ORACLE_SERVER now."; exit 0
+            elif [ "$STATE" = RUNNING ]; then
+              for SIZE in $GROW; do                       # the largest step Oracle has room for
+                TO_CPU=${SIZE%:*}; TO_GB=${SIZE#*:}
+                if [ "$TO_CPU" -lt "$CPU" ] || [ "$TO_GB" -lt "$GB" ] || [ "$SIZE" = "$CPU:$GB" ]; then continue; fi
+                if oci compute instance update --instance-id "$ID" --force \
+                     --shape-config "{\"ocpus\": $TO_CPU, \"memoryInGBs\": $TO_GB}" --no-retry > out.json 2> err.txt; then
+                  echo "::notice::Growing from $GB GB to $TO_CPU OCPU, $TO_GB GB. It restarts by itself."
+                  break
+                fi
+                answer "growing to $TO_CPU OCPU, $TO_GB GB"
+                [ "$SAID" = full ] || break
+                sleep 20
+              done
+            else
+              echo "$(date -u +%H:%M) the server is $STATE; waiting."
+            fi
+            if [ "$SAID" = slow ]; then sleep 240; else sleep 75; fi     # Oracle asks us to slow down when we ask too often
+          done
+          echo "::warning::$ROUND rounds done. The next run goes on from here."
+
+      - name: Remove the sign-in files
+        if: always()
+        run: rm -rf ~/.oci ~/server.pub all.json out.json err.txt ads.txt ads.json look.txt
