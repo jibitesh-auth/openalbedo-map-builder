@@ -72,7 +72,7 @@ size_categories:
 A free vector map of the whole world, built by [OpenAlbedo](https://github.com/jibitesh-auth/openalbedo-map-builder).
 {len(regions)} regions, {total_gb:.1f} GB, rebuilt automatically from the latest map data.
 
-Free for everyone, including commercial use. No account and no API key.
+This data is free for everyone, including commercial use, with credit. No account and no API key.
 
 ## Use it
 
