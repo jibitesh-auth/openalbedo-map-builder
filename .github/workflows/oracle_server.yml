@@ -3,10 +3,11 @@
 # Run it by hand from the Actions tab:
 #   check    signs in and reads the network and the servers. Changes nothing.
 #   create   asks for the smallest server first, then grows it step by step to the full free size.
-#            It asks for up to 100 minutes. The server restarts each time it grows.
-# Oracle often has no free Arm machine. To have this keep asking, hour after hour, by itself, set the repository
-# variable ORACLE_SERVER to "on" (Settings -> Secrets and variables -> Actions -> Variables). Delete the
-# variable once the server is large enough: it could restart to grow otherwise.
+#            It asks for up to 5.5 hours. The server restarts each time it grows.
+# Oracle often has no free Arm machine. To have this keep asking, day and night, by itself, set the repository
+# variable ORACLE_SERVER to "on" (Settings -> Secrets and variables -> Actions -> Variables). Each run then
+# starts the next one; the hourly schedule starts it again if a run ever fails. Delete the variable once the
+# server is large enough: it could restart to grow otherwise. Deleting it is also how to stop all this.
 #
 # This repository is public, and so are its logs: nothing here may print the server's address or an Oracle
 # id. Pull requests never start this workflow, so they never reach the secrets.
@@ -42,12 +43,14 @@ jobs:
   server:
     if: github.event_name == 'workflow_dispatch' || vars.ORACLE_SERVER == 'on'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 355
+    outputs:
+      again: ${{ steps.ask.outputs.again }}
     env:
       NAME: web-1
       SHAPE: VM.Standard.A1.Flex
       FIRST: "1:2"               # OCPU:GB, small, so that Oracle is likelier to have room
-      GROW: "2:12 1:12 1:8 1:6"
+      GROW: "1:4 1:6 1:8 2:8 2:12"   # one step at a time, the full free size last
       FULL: "2:12"
       BOOT_GB: "100"             # 200 GB are free in all
       MODE: ${{ inputs.mode || 'create' }}
@@ -79,16 +82,22 @@ jobs:
         run: pip install --quiet oci-cli
 
       - name: Look, ask for the server, and grow it
+        id: ask
         env:
           C: ${{ secrets.OCI_TENANCY }}
         run: |
           set -euo pipefail
           exec > >(sed -uE 's/ocid1\.[A-Za-z0-9._-]+/ocid1.hidden/g') 2>&1
 
+          # The money lock: nothing above Oracle's free limit is ever asked for.
+          for SIZE in $FIRST $GROW $FULL; do
+            if [ "${SIZE%:*}" -gt 2 ] || [ "${SIZE#*:}" -gt 12 ]; then echo "::error::$SIZE is above the free 2 OCPU and 12 GB."; exit 1; fi
+          done
+
           # Sets HOW_MANY Arm machines there are (any name counts towards the free limit) and, for the first,
-          # ID NAMED STATE CPU GB. If Oracle does not answer, the run stops here and asks for nothing.
+          # ID NAMED STATE CPU GB. If Oracle does not answer, nothing is asked for.
           look() {
-            oci compute instance list -c "$C" --all > all.json
+            oci compute instance list -c "$C" --all > all.json || return 1
             python3 -c '
           import json, sys
           text = open("all.json").read().strip()          # with no servers the answer is empty
@@ -96,7 +105,7 @@ jobs:
                  if i["shape"] == sys.argv[1] and i["lifecycle-state"] not in ("TERMINATED", "TERMINATING")]
           i = arm[0] if arm else None
           print(len(arm), *([i["id"], i["display-name"].replace(" ", "_"), i["lifecycle-state"],
-                int(i["shape-config"]["ocpus"]), int(i["shape-config"]["memory-in-gbs"])] if i else ["-", "-", "-", 0, 0]))' "$SHAPE" > look.txt
+                int(i["shape-config"]["ocpus"]), int(i["shape-config"]["memory-in-gbs"])] if i else ["-", "-", "-", 0, 0]))' "$SHAPE" > look.txt || return 1
             read -r HOW_MANY ID NAMED STATE CPU GB < look.txt
           }
 
@@ -107,6 +116,8 @@ jobs:
             case "$MSG" in
               *"apacity"*) SAID=full ;;
               *"oo many requests"*|*TooManyRequests*) SAID=slow ;;
+              "") SAID=slow; SILENT=$((SILENT + 1))       # a broken connection; the next round looks first
+                  if [ "$SILENT" -ge 5 ]; then echo "::error::No answer from Oracle five times."; exit 1; fi ;;
               *) echo "::error::Unexpected answer from Oracle: ${MSG:-none}"; exit 1 ;;
             esac
           }
@@ -122,14 +133,33 @@ jobs:
                   --shape "$SHAPE" --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
           [ -n "$IMAGE" ] && [ "$IMAGE" != null ] || { echo "::error::No Ubuntu 24.04 image for $SHAPE."; exit 1; }
           echo "The network and the Ubuntu image are ready."
+          if [ "$HOW_MANY" = 0 ]; then                    # disks left behind count towards the free 200 GB too
+            oci bv boot-volume list -c "$C" --all > boot.json
+            oci bv volume list -c "$C" --all > block.json
+            DISKS=$(python3 -c '
+          import json
+          total = 0
+          for name in ("boot.json", "block.json"):
+              text = open(name).read().strip()
+              total += sum(v["size-in-gbs"] for v in (json.loads(text)["data"] if text else [])
+                           if v["lifecycle-state"] not in ("TERMINATED", "TERMINATING"))
+          print(total)')
+            case "$DISKS" in ""|*[!0-9]*) echo "::error::The disks could not be counted, so nothing is asked for."; exit 1 ;; esac
+            if [ $((DISKS + BOOT_GB)) -gt 200 ]; then echo "::error::$DISKS GB of disks are there already; $BOOT_GB GB more would pass the free 200 GB."; exit 1; fi
+            echo "Disks: $DISKS GB there, $BOOT_GB GB to add, 200 GB free."
+          fi
           if [ "$MODE" = check ]; then echo "Check only: nothing was asked for."; exit 0; fi
 
           oci iam availability-domain list -c "$C" --query 'data[].name' > ads.json
           python3 -c 'import json; print(*json.load(open("ads.json")), sep="\n")' > ads.txt
-          END=$((SECONDS + 100 * 60)); ROUND=0
+          END=$((SECONDS + ${MINUTES:-330} * 60)); ROUND=0; SILENT=0
           while [ "$SECONDS" -lt "$END" ]; do
             ROUND=$((ROUND + 1)); SAID=full
-            [ "$ROUND" = 1 ] || look
+            if [ "$ROUND" -gt 1 ] && ! look; then
+              SILENT=$((SILENT + 1))
+              if [ "$SILENT" -ge 5 ]; then echo "::error::No answer from Oracle five times."; exit 1; fi
+              echo "$(date -u +%H:%M) Oracle did not answer; nothing was asked for."; sleep 120; continue
+            fi
             if [ "$HOW_MANY" -gt 1 ]; then echo "::error::There is more than one Arm server. Growing one could pass the free limit."; exit 1; fi
 
             if [ "$HOW_MANY" = 0 ]; then
@@ -149,7 +179,7 @@ jobs:
             elif [ "$CPU" -ge "${FULL%:*}" ] && [ "$GB" -ge "${FULL#*:}" ]; then
               echo "::notice::The server has its full free size: $CPU OCPU, $GB GB. Delete the variable ORACLE_SERVER now."; exit 0
             elif [ "$STATE" = RUNNING ]; then
-              for SIZE in $GROW; do                       # the largest step Oracle has room for
+              for SIZE in $GROW; do                       # the next step up, and only that one
                 TO_CPU=${SIZE%:*}; TO_GB=${SIZE#*:}
                 if [ "$TO_CPU" -lt "$CPU" ] || [ "$TO_GB" -lt "$GB" ] || [ "$SIZE" = "$CPU:$GB" ]; then continue; fi
                 if oci compute instance update --instance-id "$ID" --force \
@@ -158,16 +188,31 @@ jobs:
                   break
                 fi
                 answer "growing to $TO_CPU OCPU, $TO_GB GB"
-                [ "$SAID" = full ] || break
-                sleep 20
+                break
               done
             else
               echo "$(date -u +%H:%M) the server is $STATE; waiting."
             fi
-            if [ "$SAID" = slow ]; then sleep 240; else sleep 75; fi     # Oracle asks us to slow down when we ask too often
+            # Asking every 75 seconds had 4 of 10 requests refused unread, so it is every 2 minutes.
+            if [ "$SAID" = slow ]; then sleep 240; else sleep 120; fi
           done
+          echo "again=yes" >> "$GITHUB_OUTPUT"
           echo "::warning::$ROUND rounds done. The next run goes on from here."
 
       - name: Remove the sign-in files
         if: always()
-        run: rm -rf ~/.oci ~/server.pub all.json out.json err.txt ads.txt ads.json look.txt
+        run: rm -rf ~/.oci ~/server.pub all.json out.json err.txt ads.txt ads.json look.txt boot.json block.json
+
+  # Only this job may start a run, and it sees none of Oracle's secrets.
+  next:
+    needs: server
+    if: needs.server.outputs.again == 'yes' && vars.ORACLE_SERVER == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run oracle_server.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f mode=create
