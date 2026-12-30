@@ -30,6 +30,10 @@ on:
         type: choice
         options: [check, create]
         default: check
+      minutes:
+        description: How long to keep asking (at most 330)
+        type: number
+        default: 330
   schedule:
     - cron: "17 * * * *"
 
@@ -54,6 +58,7 @@ jobs:
       FULL: "2:12"
       BOOT_GB: "100"             # 200 GB are free in all
       MODE: ${{ inputs.mode || 'create' }}
+      MINUTES: ${{ inputs.minutes || 330 }}
       SUPPRESS_LABEL_WARNING: "True"
     steps:
       - name: Are all the secrets there
@@ -152,7 +157,7 @@ jobs:
 
           oci iam availability-domain list -c "$C" --query 'data[].name' > ads.json
           python3 -c 'import json; print(*json.load(open("ads.json")), sep="\n")' > ads.txt
-          END=$((SECONDS + ${MINUTES:-330} * 60)); ROUND=0; SILENT=0
+          END=$((SECONDS + MINUTES * 60)); ROUND=0; SILENT=0
           while [ "$SECONDS" -lt "$END" ]; do
             ROUND=$((ROUND + 1)); SAID=full
             if [ "$ROUND" -gt 1 ] && ! look; then
